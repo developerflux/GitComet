@@ -25,6 +25,7 @@ pub mod git_operation;
 pub mod git_ops_trace;
 pub mod git_progress;
 pub mod gitattributes;
+pub mod github_cli;
 pub mod gitignore;
 pub mod hex;
 pub mod history_find;

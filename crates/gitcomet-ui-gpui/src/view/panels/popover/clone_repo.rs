@@ -1,5 +1,27 @@
 use super::*;
 
+pub(super) fn open(
+    this: &mut PopoverHost,
+    window: &mut Window,
+    cx: &mut gpui::Context<PopoverHost>,
+) {
+    this.ensure_github_repo_search_input(window, cx);
+    github_repo_picker::load(this, cx);
+    for input in [
+        &this.clone_repo_url_input,
+        &this.clone_repo_parent_dir_input,
+    ] {
+        input.update(cx, |input, cx| {
+            let text = input.text().to_string();
+            input.clear_transient_key_presses();
+            input.set_text(text, cx);
+            cx.notify();
+        });
+    }
+    let focus = this.clone_repo_url_input.read(cx).focus_handle();
+    window.focus(&focus, cx);
+}
+
 pub(super) fn panel(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost>) -> gpui::Div {
     let theme = AppTheme::current(cx);
     let disabled_reason = this.clone_repo_disabled_reason(cx);
@@ -11,6 +33,7 @@ pub(super) fn panel(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost>)
         .w(scaled_px(420.0))
         .child(popover_title(theme, "Clone repository"))
         .child(super::popover_rule(theme))
+        .child(github_repo_picker::section(this, cx))
         .child(input_label(theme, "Repository URL / Path"))
         .child(
             div()

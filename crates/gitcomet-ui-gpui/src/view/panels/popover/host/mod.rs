@@ -687,7 +687,6 @@ impl PopoverHost {
         let checkout_remote_branch_focus = DialogFocus::new(cx);
         let stash_focus = DialogFocus::new(cx);
         let commit_prompt_focus = DialogFocus::new(cx);
-        let clone_repo_browse_focus_handle = focus_order::field(cx);
         let squash_submit_focus_handle = focus_order::field(cx);
         let rebase_onto_submit_focus_handle = focus_order::field(cx);
         let clone_repo_focus = DialogFocus::new(cx);
@@ -840,6 +839,7 @@ impl PopoverHost {
             picker_prompt_scroll: ScrollHandle::new(),
             clone_repo_url_input,
             clone_repo_parent_dir_input,
+            github_repositories: github_repo_picker::GitHubRepositories::new(cx),
             create_tag_input,
             create_tag_message_input,
             create_tag_message_scroll,
@@ -887,7 +887,7 @@ impl PopoverHost {
             commit_prompt_message_input,
             commit_prompt_message_scroll,
             commit_prompt_focus,
-            clone_repo_browse_focus_handle,
+            clone_repo_browse_focus_handle: focus_order::field(cx),
             squash_cancel_focus_handle: focus_order::field(cx),
             squash_submit_focus_handle,
             rebase_onto_submit_focus_handle,
@@ -1728,6 +1728,7 @@ impl PopoverHost {
 
     fn sync_popover_overlays(&mut self, kind: Option<&PopoverKind>, cx: &mut gpui::Context<Self>) {
         self.abort_wait = None;
+        self.github_repositories.cancel();
         self.dismiss_git_flow_dialog();
         self.menu_generation = self.menu_generation.wrapping_add(1);
         self.submenus.clear();
@@ -2167,28 +2168,7 @@ impl PopoverHost {
                         }
                     }
                 }
-                PopoverKind::CloneRepo => {
-                    let url_text = self
-                        .clone_repo_url_input
-                        .read_with(cx, |i, _| i.text().to_string());
-                    let parent_text = self
-                        .clone_repo_parent_dir_input
-                        .read_with(cx, |i, _| i.text().to_string());
-                    self.clone_repo_url_input.update(cx, |input, cx| {
-                        input.clear_transient_key_presses();
-                        input.set_text(url_text, cx);
-                        cx.notify();
-                    });
-                    self.clone_repo_parent_dir_input.update(cx, |input, cx| {
-                        input.clear_transient_key_presses();
-                        input.set_text(parent_text, cx);
-                        cx.notify();
-                    });
-                    let focus = self
-                        .clone_repo_url_input
-                        .read_with(cx, |i, _| i.focus_handle());
-                    window.focus(&focus, cx);
-                }
+                PopoverKind::CloneRepo => clone_repo::open(self, window, cx),
                 PopoverKind::SquashPrompt { .. } => {
                     self.squash_prompt_prefilled_range = None;
                     self.squash_message_input.update(cx, |input, cx| {

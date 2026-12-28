@@ -621,6 +621,56 @@ impl PopoverHost {
         input
     }
 
+    pub(super) fn ensure_github_repo_search_input(
+        &mut self,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let input = Self::ensure_search_input_entity(
+            &mut self.picker_search_inputs,
+            &mut self.github_repositories.search_input,
+            "Filter repositories",
+            cx,
+        );
+        input.update(cx, |input, cx| {
+            input.set_chrome(components::TextInputChrome::None, cx);
+            input.set_leading_icon(Some("icons/zoom.svg"), cx);
+        });
+        if self.github_repositories.search_subscription.is_none() {
+            self.github_repositories.search_subscription = Some(Self::picker_search_subscription(
+                &input,
+                window,
+                cx,
+                |this| matches!(this.popover, Some(PopoverKind::CloneRepo)),
+                |this| &mut this.github_repositories.selected_index,
+                |this, query, _cx| github_repo_picker::cached(this, query),
+                |this, cx| this.close_popover(cx),
+                |this, sel, cx| {
+                    let query = this
+                        .github_repositories
+                        .search_input
+                        .as_ref()
+                        .map(|input| input.read(cx).text().trim().to_string())
+                        .unwrap_or_default();
+                    let Some(rows) = github_repo_picker::cached(this, &query) else {
+                        return;
+                    };
+                    this.scroll_picker_prompt_to_row(
+                        &rows.geometry(super::popover_ui_scale(cx)),
+                        sel,
+                        github_repo_picker::GITHUB_REPO_LIST_MAX_HEIGHT_PX,
+                        cx,
+                    );
+                },
+                |this, payload, query, _window, cx| {
+                    github_repo_picker::submit(this, payload, &query, cx);
+                },
+            ));
+        }
+        self.github_repositories.selected_index = None;
+        self.reset_picker_search_input(&input, window, cx);
+    }
+
     pub(super) fn ensure_worktree_badge_picker_search_input(
         &mut self,
         window: &mut Window,

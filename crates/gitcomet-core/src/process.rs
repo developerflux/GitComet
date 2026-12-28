@@ -1,6 +1,6 @@
 mod probe;
 use crate::services::CancellationToken;
-pub(crate) use probe::probe_output;
+pub(crate) use probe::{probe_output, probe_output_with_limit};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;

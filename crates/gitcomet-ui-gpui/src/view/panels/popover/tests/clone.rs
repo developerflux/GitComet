@@ -476,3 +476,226 @@ fn clone_repo_popover_takes_tab_after_the_window_is_reactivated(cx: &mut gpui::T
         });
     }
 }
+
+mod github_repositories {
+    use super::*;
+    use gitcomet_core::github_cli::{GitHubCliError, GitHubRepository, GitHubVisibility};
+
+    type Listing = std::result::Result<Vec<GitHubRepository>, GitHubCliError>;
+
+    const EXAMPLE_URL: &str = "https://github.com/example-user/example-repo";
+    const NOTES_URL: &str = "https://github.com/example-user/private-notes";
+
+    fn repository(name: &str, visibility: GitHubVisibility) -> GitHubRepository {
+        GitHubRepository {
+            name_with_owner: name.to_string(),
+            url: format!("https://github.com/{name}"),
+            visibility,
+        }
+    }
+
+    fn example_listing() -> Listing {
+        Ok(vec![
+            repository("example-user/example-repo", GitHubVisibility::Public),
+            repository("example-user/private-notes", GitHubVisibility::Private),
+        ])
+    }
+
+    fn open_dialog(
+        cx: &mut gpui::TestAppContext,
+        listing: impl Fn() -> Listing + Send + Sync + 'static,
+    ) -> (Entity<GitCometView>, &mut gpui::VisualTestContext) {
+        let (store, events) = AppStore::new_test(Arc::new(TestBackend));
+        let (view, cx) = GitCometView::open_test_window(cx, store, events);
+        cx.update(|window, app| {
+            crate::app::bind_text_input_keys_for_test(app);
+            host(&view, app).update(app, |host, cx| {
+                host.set_github_listing_for_tests(listing);
+                host.open_popover_at(
+                    PopoverKind::CloneRepo,
+                    gpui::point(gpui::px(120.0), gpui::px(72.0)),
+                    window,
+                    cx,
+                );
+            });
+        });
+        (view, cx)
+    }
+
+    fn host(view: &Entity<GitCometView>, app: &gpui::App) -> Entity<PopoverHost> {
+        view.read(app).popover_host.clone()
+    }
+
+    fn settle(cx: &mut gpui::VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, app| {
+            let _ = window.draw(app);
+        });
+    }
+
+    fn status(view: &Entity<GitCometView>, cx: &mut gpui::VisualTestContext) -> Option<String> {
+        cx.update(|_, app| {
+            host(view, app)
+                .read(app)
+                .github_repositories
+                .status()
+                .map(|status| status.to_string())
+        })
+    }
+
+    fn url(view: &Entity<GitCometView>, cx: &mut gpui::VisualTestContext) -> String {
+        cx.update(|_, app| {
+            let host = host(view, app);
+            let input = host.read(app).clone_repo_url_input.clone();
+            input.read(app).text().to_string()
+        })
+    }
+
+    fn filter(view: &Entity<GitCometView>, query: &str, cx: &mut gpui::VisualTestContext) {
+        cx.update(|window, app| {
+            let host = host(view, app);
+            let search = host.read(app).github_repositories.search_input.clone();
+            search.expect("search input").update(app, |input, cx| {
+                input.set_text(query, cx);
+                window.focus(&input.focus_handle(), cx);
+            });
+        });
+        settle(cx);
+    }
+
+    fn matches(
+        view: &Entity<GitCometView>,
+        query: &str,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Vec<String> {
+        cx.update(|_, app| {
+            github_repo_picker::cached(host(view, app).read(app), query)
+                .expect("loaded rows")
+                .filtered_payloads()
+        })
+    }
+
+    #[gpui::test]
+    fn clicking_a_repository_fills_the_url_and_keeps_the_dialog_open(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = open_dialog(cx, example_listing);
+        settle(cx);
+        assert_eq!(status(&view, cx), None);
+        for (row, expected) in [
+            ("picker_prompt_item_1", NOTES_URL),
+            ("picker_prompt_item_0", EXAMPLE_URL),
+        ] {
+            click_debug_selector(cx, row);
+            assert_eq!(url(&view, cx), expected);
+        }
+        cx.update(|_, app| assert!(host(&view, app).read(app).is_open()));
+    }
+
+    #[gpui::test]
+    fn the_filter_matches_names_but_not_the_visibility(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = open_dialog(cx, example_listing);
+        settle(cx);
+        assert_eq!(matches(&view, "", cx), [EXAMPLE_URL, NOTES_URL]);
+        assert_eq!(matches(&view, "EXAMPLE-REPO", cx), [EXAMPLE_URL]);
+        assert_eq!(matches(&view, "private", cx), [NOTES_URL]);
+        assert!(matches(&view, "public", cx).is_empty());
+        cx.update(|_, app| {
+            let rows = github_repo_picker::cached(host(&view, app).read(app), "").unwrap();
+            assert_eq!(
+                rows.items[0].debug_display_text(),
+                "example-user/example-repo - Public"
+            );
+            assert_eq!(
+                rows.items[1].debug_display_text(),
+                "example-user/private-notes - Private"
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn enter_in_the_filter_takes_the_best_or_the_highlighted_match(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = open_dialog(cx, example_listing);
+        settle(cx);
+        filter(&view, "", cx);
+        cx.simulate_keystrokes("enter");
+        settle(cx);
+        assert_eq!(url(&view, cx), "", "nothing is chosen yet");
+
+        filter(&view, "notes", cx);
+        cx.simulate_keystrokes("enter");
+        settle(cx);
+        assert_eq!(url(&view, cx), NOTES_URL);
+
+        filter(&view, "", cx);
+        cx.simulate_keystrokes("down enter");
+        settle(cx);
+        assert_eq!(url(&view, cx), EXAMPLE_URL);
+        cx.update(|_, app| assert!(host(&view, app).read(app).is_open()));
+
+        cx.simulate_keystrokes("escape");
+        settle(cx);
+        cx.update(|_, app| assert!(!host(&view, app).read(app).is_open()));
+    }
+
+    #[gpui::test]
+    fn every_state_without_a_list_says_why_and_leaves_the_form_usable(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let listing = Arc::new(std::sync::Mutex::new(Ok(Vec::new())));
+        let source = Arc::clone(&listing);
+        let (view, cx) = open_dialog(cx, move || source.lock().unwrap().clone());
+        assert_eq!(
+            status(&view, cx).as_deref(),
+            Some("Loading repositories...")
+        );
+        settle(cx);
+        assert_eq!(
+            status(&view, cx).as_deref(),
+            Some("No GitHub repositories found for this account.")
+        );
+
+        for (error, expected) in [
+            (GitHubCliError::NotInstalled, "was not found"),
+            (GitHubCliError::NotAuthenticated, "gh auth login"),
+            (GitHubCliError::TimedOut, "in time"),
+            (GitHubCliError::Failed("no network".into()), "no network"),
+        ] {
+            *listing.lock().unwrap() = Err(error);
+            click_debug_selector(cx, "clone_repo_github_refresh");
+            settle(cx);
+            let shown = status(&view, cx).expect("an error replaces the list");
+            assert!(shown.contains(expected), "{shown}");
+            assert!(cx.debug_bounds("clone_repo_github_status").is_some());
+
+            cx.update(|_, app| {
+                host(&view, app).update(app, |host, cx| {
+                    for (input, text) in [
+                        (&host.clone_repo_url_input, EXAMPLE_URL),
+                        (&host.clone_repo_parent_dir_input, "parent"),
+                    ] {
+                        input.update(cx, |input, cx| input.set_text(text, cx));
+                    }
+                    assert_eq!(host.clone_repo_disabled_reason(cx), None);
+                });
+            });
+        }
+
+        *listing.lock().unwrap() = example_listing();
+        click_debug_selector(cx, "clone_repo_github_refresh");
+        settle(cx);
+        assert_eq!(status(&view, cx), None);
+    }
+
+    #[gpui::test]
+    fn closing_the_dialog_drops_a_listing_that_is_still_running(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = open_dialog(cx, example_listing);
+        cx.update(|_, app| {
+            host(&view, app).update(app, |host, cx| host.close_popover(cx));
+        });
+        settle(cx);
+        cx.update(|_, app| {
+            assert!(github_repo_picker::cached(host(&view, app).read(app), "").is_none());
+        });
+    }
+}

@@ -43,6 +43,7 @@ mod filesystem_unsaved_edits_confirm;
 mod fingerprint;
 mod force_push_confirm;
 pub(in crate::view) mod git_flow;
+mod github_repo_picker;
 mod hook_activity;
 mod interactive_cherry_pick_confirm;
 mod keyboard_shortcuts;
@@ -378,6 +379,7 @@ pub(in super::super) struct PopoverHost {
 
     clone_repo_url_input: Entity<components::TextInput>,
     clone_repo_parent_dir_input: Entity<components::TextInput>,
+    github_repositories: github_repo_picker::GitHubRepositories,
     create_tag_input: Entity<components::TextInput>,
     create_tag_message_input: Entity<components::TextInput>,
     create_tag_message_scroll: ScrollHandle,

@@ -6,9 +6,22 @@ use std::process::{Command, Output, Stdio};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+/// How much of each stream a diagnostic probe retains.
+const DIAGNOSTIC_OUTPUT_LIMIT: usize = 64 * 1024;
+
 pub(crate) fn probe_output(
+    command: Command,
+    timeout: Duration,
+    cancellation: &CancellationToken,
+) -> io::Result<Output> {
+    probe_output_with_limit(command, timeout, DIAGNOSTIC_OUTPUT_LIMIT, cancellation)
+}
+
+/// [`probe_output`] for output that is read as data and can be longer.
+pub(crate) fn probe_output_with_limit(
     mut command: Command,
     timeout: Duration,
+    output_limit: usize,
     cancellation: &CancellationToken,
 ) -> io::Result<Output> {
     if cancellation.is_cancelled() {
@@ -27,8 +40,8 @@ pub(crate) fn probe_output(
     command.wrap(ProcessGroup::leader());
     let deadline = Instant::now() + timeout;
     let mut child = command.spawn()?;
-    let stdout = reader(child.stdout().take());
-    let stderr = reader(child.stderr().take());
+    let stdout = reader(child.stdout().take(), output_limit);
+    let stderr = reader(child.stderr().take(), output_limit);
     drop(command);
     let mut status = None;
     let failure = loop {
@@ -64,18 +77,21 @@ pub(crate) fn probe_output(
     })
 }
 
-fn reader<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<io::Result<Vec<u8>>> {
+fn reader<R: Read + Send + 'static>(
+    pipe: Option<R>,
+    output_limit: usize,
+) -> JoinHandle<io::Result<Vec<u8>>> {
     thread::spawn(move || {
         let mut output = Vec::new();
         if let Some(mut pipe) = pipe {
-            // Drain all output, retaining at most 64 KiB of diagnostic text.
+            // Drain all output, retaining at most `output_limit` bytes.
             let mut buffer = [0u8; 8192];
             loop {
                 let count = pipe.read(&mut buffer)?;
                 if count == 0 {
                     break;
                 }
-                let keep = count.min((64 * 1024usize).saturating_sub(output.len()));
+                let keep = count.min(output_limit.saturating_sub(output.len()));
                 output.extend_from_slice(&buffer[..keep]);
             }
         }
