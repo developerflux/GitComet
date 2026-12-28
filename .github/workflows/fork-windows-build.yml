@@ -1,0 +1,60 @@
+name: Fork Windows build
+
+# An unsigned portable build for trying a feature branch of this fork. It uses
+# no secrets and publishes nothing beyond the workflow artifact.
+on:
+  push:
+    branches:
+      - feature/github-repo-picker
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build_windows:
+    name: Build portable ZIP (x64)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install repository Rust toolchain
+        shell: pwsh
+        run: rustup show active-toolchain
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build release binary
+        shell: pwsh
+        run: cargo build -p gitcomet --release --locked --features ui-gpui,gix --bin gitcomet
+
+      # The same files as the portable ZIP of build-release-artifacts.yml.
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Path dist\portable -Force | Out-Null
+          Copy-Item target\release\gitcomet.exe dist\portable\gitcomet.exe -Force
+          Copy-Item README.md dist\portable\README.md -Force
+          Copy-Item LICENSE-AGPL-3.0 dist\portable\LICENSE-AGPL-3.0 -Force
+          Copy-Item NOTICE dist\portable\NOTICE -Force
+          Compress-Archive -Path dist\portable\* -DestinationPath dist\gitcomet-fork-windows-x86_64-portable.zip -Force
+
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gitcomet-fork-windows-x86_64-portable
+          path: dist/gitcomet-fork-windows-x86_64-portable.zip
+          if-no-files-found: error
+          retention-days: 14
