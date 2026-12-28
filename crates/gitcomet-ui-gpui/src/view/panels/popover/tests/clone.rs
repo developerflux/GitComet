@@ -508,6 +508,8 @@ mod github_repositories {
         let (store, events) = AppStore::new_test(Arc::new(TestBackend));
         let (view, cx) = GitCometView::open_test_window(cx, store, events);
         cx.update(|window, app| {
+            // Typed text only reaches a field in an active window.
+            window.activate();
             crate::app::bind_text_input_keys_for_test(app);
             host(&view, app).update(app, |host, cx| {
                 host.set_github_listing_for_tests(listing);
@@ -604,11 +606,11 @@ mod github_repositories {
             let rows = github_repo_picker::cached(host(&view, app).read(app), "").unwrap();
             assert_eq!(
                 rows.items[0].debug_display_text(),
-                "example-user/example-repo - Public"
+                "example-user/example-repo  Public"
             );
             assert_eq!(
                 rows.items[1].debug_display_text(),
-                "example-user/private-notes - Private"
+                "example-user/private-notes  Private"
             );
         });
     }
@@ -622,7 +624,7 @@ mod github_repositories {
         settle(cx);
         assert_eq!(url(&view, cx), "", "nothing is chosen yet");
 
-        filter(&view, "notes", cx);
+        cx.simulate_input("notes");
         cx.simulate_keystrokes("enter");
         settle(cx);
         assert_eq!(url(&view, cx), NOTES_URL);

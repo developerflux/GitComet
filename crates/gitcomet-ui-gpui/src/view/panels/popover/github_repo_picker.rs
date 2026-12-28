@@ -144,7 +144,7 @@ fn repository_row(repository: &GitHubRepository) -> components::PickerPromptItem
     components::PickerPromptItem::from_parts([
         Part::new(repository.name_with_owner.clone())
             .profile(components::TextTruncationProfile::End),
-        Part::separator(" - "),
+        Part::separator("  "),
         Part::new(repository.visibility.label())
             .searchable(false)
             .flexible(false)
@@ -180,16 +180,13 @@ pub(super) fn section(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost
     let theme = AppTheme::current(cx);
     let ui_scale = super::popover_ui_scale(cx);
     let scaled_px = crate::ui_scale::scaler(ui_scale);
-    let refresh = this.github_repositories.listing.is_some().then(|| {
-        components::Button::new("clone_repo_github_refresh", "Refresh")
-            .focus_handle(this.github_repositories.refresh_focus_handle.clone())
-            .style(components::ButtonStyle::Subtle)
-            .disabled_when(
-                this.github_repositories.request.is_some(),
-                "Loading repositories...",
-            )
-            .on_click(theme, cx, |this, _e, _window, cx| load(this, cx))
-    });
+    let loading =
+        this.github_repositories.request.is_some() || this.github_repositories.listing.is_none();
+    let refresh = components::Button::new("clone_repo_github_refresh", "Refresh")
+        .focus_handle(this.github_repositories.refresh_focus_handle.clone())
+        .style(components::ButtonStyle::Subtle)
+        .disabled_when(loading, "Loading repositories...")
+        .on_click(theme, cx, |this, _e, _window, cx| load(this, cx));
 
     let body = match this.github_repositories.status() {
         Some(status) => div()
@@ -219,7 +216,7 @@ pub(super) fn section(this: &mut PopoverHost, cx: &mut gpui::Context<PopoverHost
                 .justify_between()
                 .pr_2()
                 .child(input_label(theme, "Your GitHub repositories"))
-                .children(refresh),
+                .child(refresh),
         )
         .child(
             div().px_2().pb_1().w_full().min_w(px(0.0)).child(
